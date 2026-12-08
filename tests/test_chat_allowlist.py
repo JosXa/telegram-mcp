@@ -835,14 +835,28 @@ async def test_get_common_chats_hides_unallowed_chats(monkeypatch):
     assert "Board" not in res and "2222222222" not in res
 
 
+def _user_dialog(user_id, unread_count=0):
+    return types.Dialog(
+        peer=types.PeerUser(user_id),
+        top_message=1,
+        read_inbox_max_id=0,
+        read_outbox_max_id=0,
+        unread_count=unread_count,
+        unread_mentions_count=0,
+        unread_reactions_count=0,
+        unread_poll_votes_count=0,
+        notify_settings=types.PeerNotifySettings(),
+    )
+
+
 @pytest.mark.asyncio
 async def test_get_contact_chats_hides_unallowed_common_chats(monkeypatch):
-    ivan = User(id=101, first_name="Ivan", last_name="Petrov")
+    ivan = User(id=101, first_name="Ivan", last_name="Petrov", access_hash=1)
     allowed, forbidden = _channel(1111111111, "Allowed Team"), _channel(2222222222, "Board")
 
     class ContactChatsClient:
-        async def get_dialogs(self, **kwargs):
-            return [SimpleNamespace(entity=ivan, unread_count=0)]
+        async def __call__(self, request):
+            return SimpleNamespace(dialogs=[_user_dialog(101)])
 
         async def get_common_chats(self, entity, **kwargs):
             return [allowed, forbidden]
@@ -861,18 +875,16 @@ async def test_get_contact_chats_hides_unallowed_common_chats(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_get_direct_chat_by_contact_hides_unallowed_contacts(monkeypatch):
-    ivan = User(id=101, first_name="Ivan", last_name="Petrov")
-    other_ivan = User(id=202, first_name="Ivan", last_name="Sidorov")
+    ivan = User(id=101, first_name="Ivan", last_name="Petrov", access_hash=1)
+    other_ivan = User(id=202, first_name="Ivan", last_name="Sidorov", access_hash=2)
 
     class DirectChatClient:
         async def __call__(self, request):
-            return SimpleNamespace(users=[ivan, other_ivan])
-
-        async def get_dialogs(self, **kwargs):
-            return [
-                SimpleNamespace(entity=ivan, unread_count=1),
-                SimpleNamespace(entity=other_ivan, unread_count=5),
-            ]
+            if isinstance(request, functions.contacts.GetContactsRequest):
+                return SimpleNamespace(users=[ivan, other_ivan])
+            requested = [dialog_peer.peer.user_id for dialog_peer in request.peers]
+            assert requested == [101]
+            return SimpleNamespace(dialogs=[_user_dialog(101, unread_count=1)])
 
     monkeypatch.setenv("TELEGRAM_ALLOWED_CHAT_IDS", "101")
     monkeypatch.setattr(contacts, "get_client", lambda account=None: DirectChatClient())

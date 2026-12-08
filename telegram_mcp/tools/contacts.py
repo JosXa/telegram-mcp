@@ -144,6 +144,27 @@ async def get_contact_ids(account: Optional[str] = None) -> str:
         return log_and_format_error("get_contact_ids", e)
 
 
+PEER_DIALOGS_BATCH_SIZE: Final = 100
+
+
+async def _direct_dialogs_by_user_id(cl, users) -> dict:
+    dialogs = {}
+    for start in range(0, len(users), PEER_DIALOGS_BATCH_SIZE):
+        batch = users[start : start + PEER_DIALOGS_BATCH_SIZE]
+        try:
+            result = await cl(
+                functions.messages.GetPeerDialogsRequest(
+                    peers=[types.InputDialogPeer(peer=utils.get_input_peer(u)) for u in batch]
+                )
+            )
+        except BotMethodInvalidError:
+            return {}
+        for dialog in result.dialogs:
+            if isinstance(dialog, types.Dialog) and isinstance(dialog.peer, types.PeerUser):
+                dialogs[dialog.peer.user_id] = dialog
+    return dialogs
+
+
 @mcp.tool(
     annotations=ToolAnnotations(
         title="Get Direct Chat By Contact", openWorldHint=True, readOnlyHint=True
@@ -183,26 +204,21 @@ async def get_direct_chat_by_contact(contact_query: str, account: Optional[str] 
             found_contacts = [c for c in found_contacts if is_chat_allowed(get_marked_id(c), c)]
         if not found_contacts:
             return f"No contacts found matching '{contact_query}'."
-        # If we found contacts, look for direct chats with them
+        dialogs = await _direct_dialogs_by_user_id(cl, found_contacts)
         records = []
-        try:
-            dialogs = await cl.get_dialogs()
-        except BotMethodInvalidError:
-            dialogs = []
         for contact in found_contacts:
-            contact_name = sanitize_name(person_name(contact))
-            for dialog in dialogs:
-                if isinstance(dialog.entity, User) and dialog.entity.id == contact.id:
-                    record = {
-                        "chat_id": get_marked_id(dialog.entity),
-                        "contact": contact_name,
-                    }
-                    if getattr(contact, "username", ""):
-                        record["username"] = contact.username
-                    if dialog.unread_count:
-                        record["unread"] = dialog.unread_count
-                    records.append(record)
-                    break
+            dialog = dialogs.get(contact.id)
+            if dialog is None:
+                continue
+            record = {
+                "chat_id": get_marked_id(contact),
+                "contact": sanitize_name(person_name(contact)),
+            }
+            if getattr(contact, "username", ""):
+                record["username"] = contact.username
+            if dialog.unread_count:
+                record["unread"] = dialog.unread_count
+            records.append(record)
         if not records:
             found_names = ", ".join([sanitize_name(person_name(c)) for c in found_contacts])
             return f"Found contacts: {found_names}, but no direct chats were found with them."
@@ -235,22 +251,13 @@ async def get_contact_chats(contact_id: Union[int, str], account: Optional[str] 
 
         contact_name = sanitize_name(person_name(contact))
 
-        # Find direct chat
-        try:
-            dialogs = await cl.get_dialogs()
-        except BotMethodInvalidError:
-            dialogs = []
-
         records = []
-
-        # Look for direct chat
-        for dialog in dialogs:
-            if isinstance(dialog.entity, User) and dialog.entity.id == contact.id:
-                record = {"chat_id": get_marked_id(dialog.entity), "type": "Private"}
-                if dialog.unread_count:
-                    record["unread"] = dialog.unread_count
-                records.append(record)
-                break
+        dialog = (await _direct_dialogs_by_user_id(cl, [contact])).get(contact.id)
+        if dialog is not None:
+            record = {"chat_id": get_marked_id(contact), "type": "Private"}
+            if dialog.unread_count:
+                record["unread"] = dialog.unread_count
+            records.append(record)
 
         # Look for common groups/channels
         try:

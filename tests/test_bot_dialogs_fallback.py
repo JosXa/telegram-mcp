@@ -2,6 +2,7 @@ import pytest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
+from telethon import functions
 from telethon.errors import BotMethodInvalidError
 from telethon.tl.types import User
 
@@ -91,22 +92,27 @@ async def test_resolve_with_retries_swallows_bot_dialog_warm_error(monkeypatch):
 @pytest.mark.asyncio
 async def test_get_direct_chat_by_contact_bot_fallback(monkeypatch):
     """Verifies that get_direct_chat_by_contact handles BotMethodInvalidError without crashing."""
-    contact_user = SimpleNamespace(
+    contact_user = User(
         id=999,
         first_name="Test",
         last_name="User",
         username="testuser",
         phone="+123456789",
+        access_hash=1,
     )
-    mock_contacts_res = SimpleNamespace(users=[contact_user])
-    client = FakeBotClient(invoke_result=mock_contacts_res)
+
+    async def contacts_or_forbidden_dialogs(request):
+        if isinstance(request, functions.contacts.GetContactsRequest):
+            return SimpleNamespace(users=[contact_user])
+        raise BotMethodInvalidError(request=request)
+
+    client = FakeBotClient(invoke_result=contacts_or_forbidden_dialogs)
 
     monkeypatch.setattr(contacts, "get_client", lambda account=None: client)
     monkeypatch.setattr(contacts, "ensure_connected", _async_return(None))
 
     result = await contacts.get_direct_chat_by_contact(contact_query="Test", account=None)
 
-    assert client.get_dialogs_called is True
     assert "Found contacts: Test User, but no direct chats were found" in result
     assert "GEN-ERR" not in result
 
@@ -114,7 +120,11 @@ async def test_get_direct_chat_by_contact_bot_fallback(monkeypatch):
 @pytest.mark.asyncio
 async def test_get_contact_chats_bot_fallback(monkeypatch):
     """Verifies that get_contact_chats handles BotMethodInvalidError without crashing."""
-    client = FakeBotClient()
+
+    async def forbidden_dialogs(request):
+        raise BotMethodInvalidError(request=request)
+
+    client = FakeBotClient(invoke_result=forbidden_dialogs)
     monkeypatch.setattr(contacts, "get_client", lambda account=None: client)
     monkeypatch.setattr(contacts, "ensure_connected", _async_return(None))
 
@@ -141,7 +151,7 @@ async def test_get_contact_chats_bot_fallback(monkeypatch):
 
     result = await contacts.get_contact_chats(contact_id=999, account=None)
 
-    assert client.get_dialogs_called is True
+    assert "No chats found with Alice" in result
     assert "GEN-ERR" not in result
 
 
