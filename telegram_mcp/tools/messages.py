@@ -274,6 +274,8 @@ def message_topic_id(msg, forum: bool) -> Optional[int]:
     header = getattr(msg, "reply_to", None)
     if header is not None and getattr(header, "forum_topic", False):
         return getattr(header, "reply_to_top_id", None) or getattr(header, "reply_to_msg_id", None)
+    if isinstance(getattr(msg, "peer_id", None), types.PeerUser):
+        return None
     return GENERAL_TOPIC_ID
 
 
@@ -329,7 +331,7 @@ def topic_thread_kwargs(entity, topics: Optional[frozenset]) -> Dict[str, int]:
     keep_allowed_topics either way.
     """
     # On broadcast channels reply_to can read a different peer's linked discussion.
-    if getattr(entity, "forum", False) and topics is not None and len(topics) == 1:
+    if is_forum(entity) and topics is not None and len(topics) == 1:
         (topic,) = topics
         if topic != GENERAL_TOPIC_ID:
             return {"reply_to": topic}
@@ -433,7 +435,7 @@ async def topic_titles(cl, entity, topic_ids) -> Dict[str, str]:
 
 async def topics_for_messages(cl, entity, messages) -> Dict[str, str]:
     """The titles of the topics `messages` sit in; {} outside forums."""
-    if not getattr(entity, "forum", False):
+    if not is_forum(entity):
         return {}
     forget_topic_titles(get_marked_id(entity), messages)
     ids = {message_topic_id(m, True) for m in messages} - {None}
@@ -824,7 +826,7 @@ async def get_messages(
             return "No messages found for this page."
         numeric_chat_id = get_marked_id(entity)
         await transcription.prefetch_transcripts(cl, entity, numeric_chat_id, messages)
-        forum = bool(getattr(entity, "forum", False))
+        forum = is_forum(entity)
         lines = [format_message_line(msg, numeric_chat_id, forum) for msg in messages]
         topics = await topics_for_messages(cl, entity, messages)
         if topics:
@@ -1854,7 +1856,7 @@ async def list_messages(
         numeric_chat_id = get_marked_id(entity)
         await transcription.prefetch_transcripts(cl, entity, numeric_chat_id, messages)
 
-        forum = bool(getattr(entity, "forum", False))
+        forum = is_forum(entity)
         records = [message_to_dict(msg, numeric_chat_id, forum) for msg in messages]
         topics = await topics_for_messages(cl, entity, messages)
         return format_tool_result(records, metadata=topics_metadata(topics))
@@ -2076,7 +2078,7 @@ async def get_message_context(
         all_messages.sort(key=lambda m: m.id)
         numeric_chat_id = get_marked_id(chat)
         records = []
-        forum = bool(getattr(chat, "forum", False))
+        forum = is_forum(chat)
         for msg in all_messages:
             record = message_to_dict(msg, numeric_chat_id, forum)
             record["is_target"] = msg.id == message_id
@@ -3131,7 +3133,7 @@ async def mark_messages_read(
         entity = await resolve_entity(chat_id, client)
         if get_marked_id(entity) != chat_id:
             raise ToolError("Resolved Telegram chat does not match the requested ID.")
-        if getattr(entity, "forum", False) or getattr(entity, "monoforum", False):
+        if is_forum(entity) or getattr(entity, "monoforum", False):
             raise ToolError("This tool does not change read status in forum chats.")
 
         peer = await client.get_input_entity(entity)
@@ -3331,7 +3333,7 @@ async def search_messages(
 
         numeric_chat_id = get_marked_id(entity)
         await transcription.prefetch_transcripts(cl, entity, numeric_chat_id, messages)
-        forum = bool(getattr(entity, "forum", False))
+        forum = is_forum(entity)
         records = [message_to_dict(msg, numeric_chat_id, forum) for msg in messages]
         topics = await topics_for_messages(cl, entity, messages)
         return format_tool_result(records, metadata=topics_metadata(topics))
@@ -3794,7 +3796,7 @@ async def get_history(
         await transcription.prefetch_transcripts(
             cl, entity, numeric_chat_id, original_chat_messages
         )
-        forum = bool(getattr(entity, "forum", False))
+        forum = is_forum(entity)
         records = []
         for msg, source_id in permitted:
             same_chat = source_id == numeric_chat_id
@@ -3860,7 +3862,7 @@ async def get_pinned_messages(chat_id: Union[int, str], account: Optional[str] =
                 **get_custom_emoji_metadata(msg),
                 **get_link_metadata(msg),
             }
-            forum = bool(getattr(entity, "forum", False))
+            forum = is_forum(entity)
             topic_id = message_topic_id(msg, forum)
             if topic_id:
                 record["topic"] = topic_id

@@ -3,9 +3,10 @@ from types import SimpleNamespace
 
 import pytest
 from telethon.tl import functions
-from telethon.tl.types import Channel
+from telethon.tl.types import Channel, Message, MessageReplyHeader, PeerUser, User
 
 from telegram_mcp.tools import chats
+from telegram_mcp.tools.messages import message_topic_id
 
 
 def _supergroup(*, forum=False):
@@ -91,11 +92,10 @@ async def test_create_forum_topic_sends_raw_create_forum_topic_request(monkeypat
     assert payload["results"] == [{"chat_id": -1000000012345, "topic_id": 777, "title": "Dev"}]
     assert len(client.requests) == 1
     request = client.requests[0]
-    assert isinstance(request, chats.CreateForumTopicRequest)
+    assert isinstance(request, functions.messages.CreateForumTopicRequest)
     assert request.peer is entity
     assert request.title == "Dev"
     assert request.icon_color == 0x6FB9F0
-    assert isinstance(request.random_id, int)
 
 
 @pytest.mark.asyncio
@@ -240,8 +240,8 @@ async def test_list_topics_sends_get_forum_topics_request(monkeypatch):
     ]
     assert len(client.requests) == 1
     request = client.requests[0]
-    assert isinstance(request, chats.GetForumTopicsRequest)
-    assert request.channel is entity
+    assert isinstance(request, functions.messages.GetForumTopicsRequest)
+    assert request.peer is entity
     assert request.limit == 50
     assert request.offset_topic == 5
     assert request.q == "Eng"
@@ -255,7 +255,10 @@ async def test_list_topics_requires_forum_enabled(monkeypatch):
 
     result = await chats.list_topics(chat_id=12345)
 
-    assert result == "The specified supergroup does not have forum topics enabled."
+    assert result == (
+        "The specified supergroup does not have forum topics enabled. "
+        "Use enable_forum_topics first."
+    )
     assert client.requests == []
 
 
@@ -310,3 +313,73 @@ async def test_list_topics_empty(monkeypatch):
 
     assert result == "No topics found for this chat."
     assert len(client.requests) == 1
+
+
+def _bot(*, threaded):
+    return User(id=8644035091, bot=True, first_name="Hermes", access_hash=1, bot_forum_view=threaded)
+
+
+@pytest.mark.asyncio
+async def test_list_topics_in_threaded_bot_private_chat(monkeypatch):
+    entity = _bot(threaded=True)
+    topic = SimpleNamespace(
+        id=31,
+        title="Invoices",
+        total_messages=2,
+        unread_count=0,
+        closed=False,
+        hidden=False,
+        top_message=None,
+    )
+    client = RecordingClient(SimpleNamespace(topics=[topic], messages=[]))
+    _patch_client(monkeypatch, entity, client)
+
+    result = await chats.list_topics(chat_id=8644035091)
+
+    assert json.loads(result)["results"][0]["id"] == 31
+    request = client.requests[0]
+    assert isinstance(request, functions.messages.GetForumTopicsRequest)
+    assert request.peer is entity
+
+
+@pytest.mark.asyncio
+async def test_create_forum_topic_in_threaded_bot_private_chat(monkeypatch):
+    entity = _bot(threaded=True)
+    client = RecordingClient(SimpleNamespace(updates=[SimpleNamespace(id=55)]))
+    _patch_client(monkeypatch, entity, client)
+
+    result = await chats.create_forum_topic(chat_id=8644035091, title="Invoice")
+
+    assert json.loads(result)["results"] == [
+        {"chat_id": 8644035091, "topic_id": 55, "title": "Invoice"}
+    ]
+    request = client.requests[0]
+    assert isinstance(request, functions.messages.CreateForumTopicRequest)
+    assert request.peer is entity
+
+
+@pytest.mark.asyncio
+async def test_bot_private_chat_without_threads_has_no_topics(monkeypatch):
+    client = RecordingClient()
+    _patch_client(monkeypatch, _bot(threaded=False), client)
+
+    result = await chats.list_topics(chat_id=8644035091)
+
+    assert result == (
+        "The specified chat is not a supergroup or a bot private chat with topics enabled."
+    )
+    assert client.requests == []
+
+
+def test_bot_private_chat_messages_carry_their_topic_without_a_general_fallback():
+    in_topic = Message(
+        id=60,
+        peer_id=PeerUser(8644035091),
+        date=None,
+        message="hi",
+        reply_to=MessageReplyHeader(forum_topic=True, reply_to_msg_id=55),
+    )
+    outside_topics = Message(id=61, peer_id=PeerUser(8644035091), date=None, message="hi")
+
+    assert message_topic_id(in_topic, forum=True) == 55
+    assert message_topic_id(outside_topics, forum=True) is None

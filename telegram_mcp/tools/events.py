@@ -319,7 +319,7 @@ async def _fetch_history_result(cl, chat_id, after_id, limit, entity=None) -> _H
     messages = keep_allowed_topics(fetched, allowed_topics)
     kind = _chat_kind(entity) or "channel"
     numeric_chat_id = get_marked_id(entity)
-    forum = bool(getattr(entity, "forum", False))
+    forum = is_forum(entity)
     records = []
     for msg in messages:
         rec = message_to_dict(msg, numeric_chat_id, forum)
@@ -498,7 +498,7 @@ async def _on_message_event(event, account: Optional[str] = None) -> None:
             name = utils.get_display_name(sender) or None
         # A forum is what its cached entity says, as in the reads; a topic-limited chat
         # is read as a forum even when its entity is not cached.
-        forum = topic_limited or bool(getattr(chat, "forum", False))
+        forum = topic_limited or is_forum(chat)
         _append_event(
             {
                 "account": account,

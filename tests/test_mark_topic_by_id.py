@@ -39,7 +39,7 @@ class _Client:
         if isinstance(request, functions.messages.GetForumTopicsByIDRequest):
             assert request.topics == [TOPIC]
             return SimpleNamespace(topics=[self.topic], messages=[])
-        if isinstance(request, chats.GetForumTopicsRequest):
+        if isinstance(request, functions.messages.GetForumTopicsRequest):
             return SimpleNamespace(
                 topics=[SimpleNamespace(id=i, top_message=i) for i in range(1, PAGE + 1)]
             )

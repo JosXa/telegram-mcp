@@ -1681,6 +1681,11 @@ def topic_limits_need_entity() -> bool:
     return bool(by_chat) and any(isinstance(key, str) for key in (*by_chat, *whole))
 
 
+def is_forum(entity: Any) -> bool:
+    """Whether a chat has forum topics: a forum supergroup or a bot private chat in threaded mode."""
+    return bool(getattr(entity, "forum", False) or getattr(entity, "bot_forum_view", False))
+
+
 def get_allowed_topics(
     chat_identifier: Any = None, entity: Any = None
 ) -> Optional[frozenset[int]]:
