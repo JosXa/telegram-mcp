@@ -310,7 +310,7 @@ async def test_export_rejects_path_outside_allowed_roots(tmp_path, monkeypatch):
         chat_ids=[], output_path=str(outside), resume=True
     )
 
-    assert result == "Path is outside allowed roots."
+    assert result == f"Path is outside allowed roots: {root}"
     assert outside.read_text(encoding="utf-8") == '{"marker": "fixture"}'
     assert client.get_messages_calls == []
 

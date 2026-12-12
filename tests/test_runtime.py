@@ -1385,7 +1385,7 @@ async def test_more_file_resolution_edges(tmp_path, monkeypatch):
         tool_name="download_media",
     )
     assert out_path is None
-    assert error == "Path is outside allowed roots."
+    assert error == f"Path is outside allowed roots: {root}"
 
 
 @pytest.mark.asyncio

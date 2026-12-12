@@ -95,7 +95,7 @@ async def test_readable_path_rejects_outside_root(tmp_path, monkeypatch):
     )
 
     assert resolved is None
-    assert error == "Path is outside allowed roots."
+    assert error == f"Path is outside allowed roots: {root}"
 
 
 def _symlink(link, target, *, directory=False):
@@ -129,7 +129,7 @@ async def test_readable_path_rejects_symlink_escape(tmp_path, monkeypatch, raw_p
             raw_path=path, ctx=None, tool_name="send_file"
         )
         assert resolved is None
-        assert error == "Path is outside allowed roots."
+        assert error == f"Path is outside allowed roots: {root}"
 
 
 @pytest.mark.asyncio
@@ -149,7 +149,7 @@ async def test_writable_path_rejects_symlink_escape(tmp_path, monkeypatch, raw_p
     )
 
     assert resolved is None
-    assert error == "Path is outside allowed roots."
+    assert error == f"Path is outside allowed roots: {root}"
     # Rejection happens before any directory is created on the target side.
     assert sorted(p.name for p in outside.iterdir()) == ["secret.txt"]
 
@@ -203,6 +203,12 @@ async def test_client_roots_replace_server_allowlist(tmp_path, monkeypatch):
     )
     assert error is None
     assert resolved == client_file.resolve()
+
+    resolved, error = await main._resolve_readable_file_path(
+        raw_path=str(server_root / "server.txt"), ctx=ctx, tool_name="send_file"
+    )
+    assert resolved is None
+    assert error == f"Path is outside allowed roots: {client_root}"
 
 
 @pytest.mark.asyncio

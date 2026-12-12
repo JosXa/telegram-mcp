@@ -1,3 +1,5 @@
+import pytest
+
 from telegram_mcp import runtime
 import main
 
@@ -35,7 +37,8 @@ def test_configure_allowed_roots_from_env_variable(tmp_path, monkeypatch):
     assert runtime.SERVER_ALLOWED_ROOTS == [dir1.resolve(), dir2.resolve()]
 
 
-def test_combine_cli_args_and_env_roots(tmp_path, monkeypatch):
+@pytest.mark.asyncio
+async def test_combine_cli_args_and_env_roots(tmp_path, monkeypatch):
     cli_dir = tmp_path / "cli_root"
     env_dir = tmp_path / "env_root"
     cli_dir.mkdir()
@@ -45,6 +48,10 @@ def test_combine_cli_args_and_env_roots(tmp_path, monkeypatch):
 
     runtime._configure_allowed_roots_from_cli([str(cli_dir)])
     assert runtime.SERVER_ALLOWED_ROOTS == [cli_dir.resolve(), env_dir.resolve()]
+
+    descriptions = {tool.name: tool.description for tool in await runtime.mcp.list_tools()}
+    for name in ("send_file", "send_album", "upload_file"):
+        assert f"{cli_dir.resolve()}, {env_dir.resolve()}" in descriptions[name]
 
 
 def test_env_roots_missing_directory_auto_created(tmp_path, monkeypatch):

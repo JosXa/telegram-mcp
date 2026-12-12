@@ -32,7 +32,7 @@ from mcp.server.fastmcp import Image  # noqa: F401 - re-exported for media tools
 from mcp.server.fastmcp.exceptions import ToolError
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-from mcp.types import Annotations, ImageContent, TextContent
+from mcp.types import Annotations, ImageContent, TextContent, Tool as MCPTool
 from mcp.types import ToolAnnotations  # noqa: F401 - used by tool decorators
 from mcp.shared.exceptions import McpError
 from pythonjsonlogger.json import JsonFormatter
@@ -205,10 +205,26 @@ from telegram_mcp.transport import install_protocol_compatibility
 
 install_protocol_compatibility()
 
+
+def _format_roots(roots: List[Path]) -> str:
+    return ", ".join(str(root) for root in roots)
+
+
+class TelegramMCP(FastMCP):
+    async def list_tools(self) -> list[MCPTool]:
+        tools = await super().list_tools()
+        if SERVER_ALLOWED_ROOTS:
+            hint = f"Allowed folders on this server: {_format_roots(SERVER_ALLOWED_ROOTS)}"
+            for tool in tools:
+                if tool.name in {"send_file", "send_album", "upload_file"}:
+                    tool.description = f"{hint}\n{tool.description}"
+        return tools
+
+
 # The shared HTTP service can be consumed by long-lived MCP clients. Stateless requests keep
 # those clients usable across server-process restarts instead of rejecting their next call
 # with "No valid session ID provided". Stdio transport remains unaffected.
-mcp = FastMCP("telegram", stateless_http=True)
+mcp = TelegramMCP("telegram", stateless_http=True)
 
 from telegram_mcp.event_protocol import install_events
 
@@ -3478,7 +3494,7 @@ async def _resolve_readable_file_path(
         return None, f"File not found: {raw_path}"
 
     if not _path_is_within_any_root(candidate, roots):
-        return None, "Path is outside allowed roots."
+        return None, f"Path is outside allowed roots: {_format_roots(roots)}"
     if not candidate.is_file():
         return None, f"Path is not a file: {candidate}"
     if not os.access(candidate, os.R_OK):
@@ -3530,7 +3546,7 @@ async def _resolve_writable_file_path(
     if not _path_is_within_any_root(candidate, roots) or not _path_is_within_any_root(
         parent, roots
     ):
-        return None, "Path is outside allowed roots."
+        return None, f"Path is outside allowed roots: {_format_roots(roots)}"
 
     extension_error = _ensure_extension_allowed(tool_name, candidate)
     if extension_error:

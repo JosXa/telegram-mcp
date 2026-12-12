@@ -143,7 +143,7 @@ async def test_download_reference_preserves_tgs_and_guards_roots(tmp_path, monke
     assert result["file_path"].endswith(".tgs")
     assert result["format"] == "tgs"
     result = await s.download_sticker(sticker=ref, file_path=str(tmp_path / "outside.tgs"))
-    assert result["error"] == "Path is outside allowed roots."
+    assert result["error"] == f"Path is outside allowed roots: {root}"
     assert client.download_file.await_count == 1
 
 

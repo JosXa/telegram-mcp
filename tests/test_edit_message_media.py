@@ -149,7 +149,7 @@ async def test_rich_caption_mode_is_rejected(edit_client):
 
 @pytest.mark.asyncio
 async def test_edit_media_rejects_paths_outside_allowed_roots(edit_client, tmp_path):
-    client, _ = edit_client
+    client, replacement = edit_client
     outside = tmp_path / "outside.png"
     outside.write_bytes(b"image")
 
@@ -157,6 +157,6 @@ async def test_edit_media_rejects_paths_outside_allowed_roots(edit_client, tmp_p
         chat_id=42, message_id=7, file_path=str(outside), account="test"
     )
 
-    assert result == "Path is outside allowed roots."
+    assert result == f"Path is outside allowed roots: {replacement.parent}"
     client.get_messages.assert_not_awaited()
     client.edit_message.assert_not_awaited()

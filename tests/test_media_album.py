@@ -160,7 +160,7 @@ async def test_send_album_reuses_readable_path_security(tmp_path, monkeypatch):
 
     result = await media.send_album("AgenticAIChat", ["one.png", str(outside_file)])
 
-    assert result == "Path is outside allowed roots."
+    assert result == f"Path is outside allowed roots: {root}"
 
 
 @pytest.mark.asyncio
