@@ -334,12 +334,15 @@ async def test_list_topics_in_threaded_bot_private_chat(monkeypatch):
     client = RecordingClient(SimpleNamespace(topics=[topic], messages=[]))
     _patch_client(monkeypatch, entity, client)
 
-    result = await chats.list_topics(chat_id=8644035091)
+    found = await chats.list_topics(chat_id=8644035091, search_query="invoice")
+    missed = await chats.list_topics(chat_id=8644035091, search_query="Miles")
 
-    assert json.loads(result)["results"][0]["id"] == 31
+    assert json.loads(found)["results"][0]["id"] == 31
+    assert missed == "No topics found for this chat."
     request = client.requests[0]
     assert isinstance(request, functions.messages.GetForumTopicsRequest)
     assert request.peer is entity
+    assert request.q is None
 
 
 @pytest.mark.asyncio

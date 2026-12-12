@@ -225,6 +225,7 @@ async def list_topics(
             return error
 
         allowed_topics = get_allowed_topics(chat_id, entity)
+        filters_titles_locally = allowed_topics is not None or isinstance(entity, User)
         if allowed_topics is None:
             result = await cl(
                 functions.messages.GetForumTopicsRequest(
@@ -233,7 +234,7 @@ async def list_topics(
                     offset_id=0,
                     offset_topic=offset_topic,
                     limit=limit,
-                    q=search_query or None,
+                    q=None if filters_titles_locally else search_query or None,
                 )
             )
         else:
@@ -245,12 +246,12 @@ async def list_topics(
             )
 
         topics = getattr(result, "topics", None) or []
-        if allowed_topics is not None:
+        if filters_titles_locally:
             query = (search_query or "").casefold()
             topics = [
                 topic
                 for topic in topics
-                if topic.id in allowed_topics
+                if (allowed_topics is None or topic.id in allowed_topics)
                 and query in (getattr(topic, "title", None) or "").casefold()
             ]
         if not topics:
