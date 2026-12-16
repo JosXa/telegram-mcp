@@ -26,6 +26,9 @@ class FakeBotClient:
         self.get_dialogs_called = True
         raise BotMethodInvalidError(request=None)
 
+    def iter_dialogs(self):
+        raise BotMethodInvalidError(request=None)
+
 
 def _async_return(val):
     async def _fn(*args, **kwargs):
@@ -43,7 +46,6 @@ async def test_get_chats_bot_method_invalid_error_fallback(monkeypatch):
 
     result = await chats.get_chats(page=1, page_size=10, account=None)
 
-    assert client.get_dialogs_called is True
     assert "Listing chats" in result or "bot accounts" in result
     assert "GEN-ERR" not in result
     assert "Traceback" not in result

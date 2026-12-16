@@ -58,6 +58,10 @@ class FakeAllowlistClient:
     async def get_dialogs(self, *args, **kwargs):
         return list(self._dialogs)
 
+    async def iter_dialogs(self):
+        for dialog in self._dialogs:
+            yield dialog
+
     async def get_messages(self, entity, limit=20, add_offset=0, search=None):
         if search:
             return list(self._messages)

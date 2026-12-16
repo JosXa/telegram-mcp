@@ -102,34 +102,28 @@ async def get_chats(  # noqa: C901
     try:
         cl = get_client(account)
         await ensure_connected(cl)
+        if page < 1 or page_size < 1:
+            return "Page out of range."
+        remaining_to_skip = (page - 1) * page_size
+        filtered = is_chat_allowlist_enabled() or is_chat_blocklist_enabled()
+        chats = []
         try:
-            if include_last_message:
-                # Iterate lazily so page numbers do not require materializing every
-                # dialog; Telethon's Dialog.message is the dialog-page snapshot.
-                dialogs = []
-                async for dialog in cl.iter_dialogs():
-                    if not (
-                        is_chat_allowlist_enabled() or is_chat_blocklist_enabled()
-                    ) or is_chat_allowed(get_marked_id(dialog.entity), dialog.entity):
-                        dialogs.append(dialog)
-                        if len(dialogs) >= page * page_size:
-                            break
-            else:
-                dialogs = await cl.get_dialogs()
+            async for dialog in cl.iter_dialogs():
+                if filtered and not is_chat_allowed(get_marked_id(dialog.entity), dialog.entity):
+                    continue
+                if remaining_to_skip > 0:
+                    remaining_to_skip -= 1
+                    continue
+                chats.append(dialog)
+                if len(chats) >= page_size:
+                    break
         except BotMethodInvalidError:
             return (
                 "Listing chats/dialogs is not supported for bot accounts "
                 "(Telegram API restriction: bots cannot fetch dialog lists)."
             )
-        if not include_last_message and (
-            is_chat_allowlist_enabled() or is_chat_blocklist_enabled()
-        ):
-            dialogs = [d for d in dialogs if is_chat_allowed(get_marked_id(d.entity), d.entity)]
-        start = (page - 1) * page_size
-        end = start + page_size
-        if start >= len(dialogs):
+        if not chats:
             return "Page out of range."
-        chats = dialogs[start:end]
         records = []
         allowed_top_cache = {}
         for dialog in chats:

@@ -133,13 +133,12 @@ async def test_list_topics_invalid_chat_id():
 
 
 class DialogListClient:
-    """Async client stub exposing only get_dialogs for get_chats."""
-
     def __init__(self, dialogs):
         self._dialogs = dialogs
 
-    async def get_dialogs(self, **kwargs):
-        return list(self._dialogs)
+    async def iter_dialogs(self):
+        for dialog in self._dialogs:
+            yield dialog
 
 
 @pytest.mark.asyncio
@@ -207,15 +206,9 @@ async def test_get_chats_opt_out_exact_legacy_shape_and_no_metadata_rpcs(monkeyp
     dialog = SimpleNamespace(entity=entity, message=SimpleNamespace(id=12, date=None))
 
     class Client:
-        def __init__(self):
-            self.dialog_calls = 0
-
-        async def get_dialogs(self):
-            self.dialog_calls += 1
-            return [dialog]
-
-        def iter_dialogs(self):
-            raise AssertionError("opt-out must not iterate dialog snapshots")
+        async def iter_dialogs(self):
+            yield dialog
+            raise AssertionError("fetched beyond the requested page")
 
         async def get_messages(self, *args, **kwargs):
             raise AssertionError("opt-out must not make history requests")
@@ -227,9 +220,8 @@ async def test_get_chats_opt_out_exact_legacy_shape_and_no_metadata_rpcs(monkeyp
     monkeypatch.setattr(chats, "get_client", lambda account=None: client)
     monkeypatch.setattr(chats, "ensure_connected", lambda cl: _async_none())
     monkeypatch.setattr(chats, "is_chat_allowlist_enabled", lambda: False)
-    data = json.loads(await chats.get_chats(**option))
+    data = json.loads(await chats.get_chats(page_size=1, **option))
     assert data == {"results": [{"chat_id": 42, "title": "Alice"}]}
-    assert client.dialog_calls == 1
 
 
 async def _async_none():
@@ -373,7 +365,10 @@ async def test_get_chats_topic_lookup_floodwait_reaches_formatter_and_flood_repo
 
 
 @pytest.mark.asyncio
-async def test_get_chats_filters_before_page_and_stops_after_target_count(monkeypatch):
+@pytest.mark.parametrize("include_last_message", [False, True])
+async def test_get_chats_filters_before_page_and_stops_after_target_count(
+    monkeypatch, include_last_message
+):
     from datetime import datetime, timezone
     from telethon.tl.types import User
 
@@ -398,7 +393,9 @@ async def test_get_chats_filters_before_page_and_stops_after_target_count(monkey
     monkeypatch.setattr(chats, "ensure_connected", lambda cl: _async_none())
     monkeypatch.setattr(chats, "is_chat_allowlist_enabled", lambda: True)
     monkeypatch.setattr(chats, "is_chat_allowed", lambda cid, entity: cid in (2, 4))
-    data = json.loads(await chats.get_chats(page=2, page_size=1, include_last_message=True))
+    data = json.loads(
+        await chats.get_chats(page=2, page_size=1, include_last_message=include_last_message)
+    )
     assert [row["chat_id"] for row in data["results"]] == [4]
     assert client.consumed == 4
 
