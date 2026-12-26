@@ -847,7 +847,8 @@ async def get_messages(
 
 
 async def _send_rich(
-    cl, entity, text: str, parse_mode: str, reply_to: Optional[int] = None, silent: bool = False
+    cl, entity, text: str, parse_mode: str, reply_to: Optional[int] = None, silent: bool = False,
+    disable_link_preview: bool = False,
 ):
     """Send text as a server-parsed rich message. Returns a JSON result string."""
     import random
@@ -865,6 +866,7 @@ async def _send_rich(
                 ),
                 rich_message=make_rich_input(parse_mode, text),
                 silent=silent,
+                no_webpage=disable_link_preview,
             )
         )
     except telethon.errors.RPCError as e:
@@ -878,7 +880,7 @@ async def _send_rich(
     )
 
 
-async def _edit_rich(cl, entity, message_id: int, text: str, parse_mode: str):
+async def _edit_rich(cl, entity, message_id: int, text: str, parse_mode: str, disable_link_preview=False):
     """Edit a message with server-parsed rich content. Returns a JSON result string."""
     if not await account_is_premium(cl):
         return premium_required_result("edit_message")
@@ -889,6 +891,7 @@ async def _edit_rich(cl, entity, message_id: int, text: str, parse_mode: str):
                 id=message_id,
                 message=text,
                 rich_message=make_rich_input(parse_mode, text),
+                no_webpage=disable_link_preview,
             )
         )
     except telethon.errors.MessageNotModifiedError:
@@ -1160,6 +1163,7 @@ async def send_message(
     account: Optional[str] = None,
     reply_to: Optional[int] = None,
     silent: bool = False,
+    disable_link_preview: bool = False,
 ) -> str:
     """
     Send a message to a specific chat.
@@ -1197,6 +1201,7 @@ async def send_message(
         reply_to: Optional id of a message in the same chat to reply to. To post
             in a forum topic, pass the topic id (from list_topics).
         silent: Send without a notification sound (default False).
+        disable_link_preview: Send clickable links without automatic preview cards.
     """
     try:
         cl = get_client(account)
@@ -1217,7 +1222,8 @@ async def send_message(
             return conflict
         if parse_mode and parse_mode.lower() in RICH_PARSE_MODES:
             return await _send_rich(
-                cl, entity, message, parse_mode.lower(), reply_to=reply_to, silent=silent
+                cl, entity, message, parse_mode.lower(), reply_to=reply_to, silent=silent,
+                disable_link_preview=disable_link_preview,
             )
         if format_date or custom_emojis:
             entities, error = _plain_entities(message, format_date, custom_emojis)
@@ -1235,11 +1241,13 @@ async def send_message(
                     ),
                     entities=entities,
                     silent=silent,
+                    no_webpage=disable_link_preview,
                 )
             )
             return _sent_result(_first_sent_message_id(result))
         sent = await cl.send_message(
-            entity, message, parse_mode=parse_mode, reply_to=reply_to, silent=silent
+            entity, message, parse_mode=parse_mode, reply_to=reply_to, silent=silent,
+            link_preview=not disable_link_preview,
         )
         return _sent_result(sent)
     except Exception as e:
@@ -2540,11 +2548,12 @@ async def forward_messages(
 async def edit_message(
     chat_id: Union[int, str],
     message_id: int,
-    new_text: str,
+    new_text: Optional[str] = None,
     parse_mode: Optional[str] = None,
     format_date: Optional[str] = None,
     custom_emojis: Optional[List[Dict[str, Any]]] = None,
     account: Optional[str] = None,
+    disable_link_preview: bool = False,
 ) -> str:
     """
     Edit a message you sent.
@@ -2558,7 +2567,9 @@ async def edit_message(
     Args:
         chat_id: The ID or username of the chat.
         message_id: The ID of the message to edit.
-        new_text: The replacement text.
+        new_text: Replacement text. Omit only to remove an existing preview.
+        disable_link_preview: Suppress automatic preview cards. Without new_text,
+            preserve the current text and formatting while removing its link preview.
         format_date: Exact date text in the new_text to render as a tappable date chip.
             Plain-text messages only — leave parse_mode unset.
         custom_emojis: Entries {"emoji": fallback, "id": document ID} as returned
@@ -2576,11 +2587,22 @@ async def edit_message(
     try:
         cl = get_client(account)
         entity = await resolve_entity(chat_id, cl)
+        if new_text is None:
+            if not disable_link_preview or parse_mode or format_date or custom_emojis:
+                return "Supply new_text or set only disable_link_preview=true."
+            current = await cl.get_messages(entity, ids=message_id)
+            if not current or not isinstance(current.media, types.MessageMediaWebPage):
+                return f"Message {message_id} has no link preview to remove."
+            await cl.edit_message(
+                entity, message_id, current.message,
+                formatting_entities=current.entities or [], link_preview=False,
+            )
+            return f"Message {message_id} edited."
         conflict = _plain_text_conflict(parse_mode, format_date, custom_emojis)
         if conflict:
             return conflict
         if parse_mode and parse_mode.lower() in RICH_PARSE_MODES:
-            return await _edit_rich(cl, entity, message_id, new_text, parse_mode.lower())
+            return await _edit_rich(cl, entity, message_id, new_text, parse_mode.lower(), disable_link_preview)
         if format_date or custom_emojis:
             entities, error = _plain_entities(new_text, format_date, custom_emojis)
             if error:
@@ -2591,6 +2613,7 @@ async def edit_message(
                     id=message_id,
                     message=new_text,
                     entities=entities,
+                    no_webpage=disable_link_preview,
                 )
             )
             return f"Message {message_id} edited."
@@ -2599,6 +2622,8 @@ async def edit_message(
         # parser. Passing None unconditionally would turn previously formatted
         # edits into literal text.
         extra = {"parse_mode": parse_mode} if parse_mode is not None else {}
+        if disable_link_preview:
+            extra["link_preview"] = False
         await cl.edit_message(entity, message_id, new_text, **extra)
         return f"Message {message_id} edited."
     except telethon.errors.MessageNotModifiedError:

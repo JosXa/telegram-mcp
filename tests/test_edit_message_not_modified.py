@@ -34,6 +34,35 @@ def error_formatter(monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("mode", [{"parse_mode":"html"}, {"parse_mode":"rich"}, {"format_date":"13/09"}])
+async def test_disable_link_preview_on_send_and_edit(client, mode):
+    kwargs = dict(account="test", disable_link_preview=True, **mode)
+    await messages.send_message(42, "Due 13/09", **kwargs)
+    await messages.edit_message(42, 7, "Due 13/09", **kwargs)
+    if mode.get("parse_mode") == "html":
+        assert client.send_message.await_args.kwargs["link_preview"] is False
+        assert client.edit_message.await_args.kwargs["link_preview"] is False
+    else:
+        send, edit = [call.args[0] for call in client.await_args_list]
+        assert send.no_webpage and edit.no_webpage
+
+
+@pytest.mark.asyncio
+async def test_remove_preview_keeps_message_and_original_entities(client):
+    text = "🧵 Thread\nPrompt"
+    entities = [types.MessageEntityTextUrl(0, 9, "https://x.com/example/status/1"),
+                types.MessageEntityBlockquote(10, 6, collapsed=True)]
+    client.get_messages.return_value = SimpleNamespace(
+        message=text, entities=entities, media=types.MessageMediaWebPage(webpage=types.WebPageEmpty(1))
+    )
+    result = await messages.edit_message(42, 7, disable_link_preview=True, account="test")
+    assert result == "Message 7 edited."
+    client.edit_message.assert_awaited_once_with(
+        types.User(id=42), 7, text, formatting_entities=entities, link_preview=False
+    )
+
+
+@pytest.mark.asyncio
 async def test_plain_edit_not_modified_is_not_an_error(client):
     client.edit_message.side_effect = _not_modified()
     result = await messages.edit_message(42, 7, "same text", account="test")
