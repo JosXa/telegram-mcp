@@ -236,19 +236,21 @@ install_events(mcp)
 # annotations into the final CallToolResult, preserving structured output.
 _USER_AUDIENCE = Annotations(audience=["user"])
 TOOL_TIMEOUT_SECONDS_DEFAULT = 55.0
+MEDIA_EDIT_TIMEOUT_SECONDS = 270.0
 
 
-def _tool_timeout_seconds(value: Optional[str] = None) -> Optional[float]:
+def _tool_timeout_seconds(value: Optional[str] = None, *, tool: Optional[str] = None) -> Optional[float]:
     """Return the server-side ceiling for one MCP tool call.
 
-    The default stays just above the two event-wait tools' 50-second defaults,
+    Media edits include the upload and can use up to 270 seconds of the
+    gateway's 300-second budget. The ordinary default stays just above the two event-wait tools' 50-second defaults,
     while ensuring a wedged Telethon request becomes an explicit MCP error
     before common client-side one-minute timeouts. Set the value to ``0`` or a
     negative number only for a deliberately unbounded operator session.
     """
     raw_value = os.getenv("TELEGRAM_TOOL_TIMEOUT_SECONDS") if value is None else value
     if not raw_value:
-        return TOOL_TIMEOUT_SECONDS_DEFAULT
+        return MEDIA_EDIT_TIMEOUT_SECONDS if tool == "edit_message_media" else TOOL_TIMEOUT_SECONDS_DEFAULT
     try:
         timeout = float(raw_value)
     except ValueError:
@@ -262,7 +264,7 @@ def _install_annotation_hook() -> None:
     original_handler = mcp._mcp_server.request_handlers[CallToolRequest]
 
     async def annotated_handler(req):
-        timeout = _tool_timeout_seconds()
+        timeout = _tool_timeout_seconds(tool=req.params.name if req else None)
         if timeout is None:
             response = await original_handler(req)
         else:

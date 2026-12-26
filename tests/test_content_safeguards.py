@@ -150,6 +150,14 @@ def test_tool_timeout_parsing(monkeypatch, value, expected):
     assert runtime._tool_timeout_seconds(value) == expected
 
 
+def test_media_edit_timeout_allows_upload_and_respects_operator_limit(monkeypatch):
+    monkeypatch.delenv("TELEGRAM_TOOL_TIMEOUT_SECONDS", raising=False)
+    assert runtime._tool_timeout_seconds(tool="edit_message_media") == 270
+    assert runtime._tool_timeout_seconds(tool="edit_message") == 55
+    monkeypatch.setenv("TELEGRAM_TOOL_TIMEOUT_SECONDS", "42")
+    assert runtime._tool_timeout_seconds(tool="edit_message_media") == 42
+
+
 @pytest.mark.asyncio
 async def test_disabled_tool_timeout_does_not_relabel_handler_timeout(monkeypatch):
     async def original_handler(req):
