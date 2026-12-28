@@ -263,31 +263,35 @@ def _install_annotation_hook() -> None:
 
     original_handler = mcp._mcp_server.request_handlers[CallToolRequest]
 
+    def error_response(text: str) -> ServerResult:
+        return ServerResult(
+            CallToolResult(content=[TextContent(type="text", text=text)], isError=True)
+        )
+
     async def annotated_handler(req):
         timeout = _tool_timeout_seconds(tool=req.params.name if req else None)
-        if timeout is None:
-            response = await original_handler(req)
-        else:
-            try:
-                response = await asyncio.wait_for(original_handler(req), timeout=timeout)
-            except asyncio.TimeoutError:
-                response = ServerResult(
-                    CallToolResult(
-                        content=[
-                            TextContent(
-                                type="text",
-                                text=(
-                                    "Telegram MCP tool timed out after "
-                                    f"{timeout:g}s (code: GEN-TIMEOUT). "
-                                    "Completion is unknown; a write may already have "
-                                    "succeeded. Check destination state before retrying "
-                                    "non-idempotent operations."
-                                ),
-                            )
-                        ],
-                        isError=True,
-                    )
-                )
+        try:
+            response = await asyncio.wait_for(original_handler(req), timeout=timeout)
+        except asyncio.TimeoutError:
+            if timeout is None:
+                raise
+            response = error_response(
+                "Telegram MCP tool timed out after "
+                f"{timeout:g}s (code: GEN-TIMEOUT). "
+                "Completion is unknown; a write may already have "
+                "succeeded. Check destination state before retrying "
+                "non-idempotent operations."
+            )
+        except asyncio.CancelledError:
+            if asyncio.current_task().cancelling():
+                raise
+            response = error_response(
+                "The Telegram connection was reset during the call "
+                "(code: GEN-DISCONNECTED). "
+                "Completion is unknown; a write may already have "
+                "succeeded. Check destination state before retrying "
+                "non-idempotent operations."
+            )
         if isinstance(response, ServerResult) and isinstance(response.root, CallToolResult):
             content = response.root.content
             if content:
