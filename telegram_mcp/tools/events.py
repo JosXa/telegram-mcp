@@ -6,7 +6,7 @@ messages per chat; the two tools below expose them, with wait_for_settled_messag
 debouncing a burst (several messages typed in a row) into a single settled event.
 
 Separately, a per-message event log serves long-running integrators such as chat
-bridges: every new message of a private chat, basic group or supergroup
+bridges: each new message in a private chat, group, supergroup or channel
 (incoming, and outgoing ones sent from another device) gets one numbered event
 in a bounded in-memory log. wait_for_events blocks until there is an event after
 the caller's position and returns at once; get_messages_after reads the messages
@@ -401,13 +401,13 @@ def _append_event(record: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _chat_kind(entity) -> Optional[str]:
-    """private / group / supergroup for a chat entity; None for broadcast channels."""
+    """Return the chat type used in event and history records."""
     if isinstance(entity, User):
         return "private"
     if isinstance(entity, Chat):
         return "group"
     if isinstance(entity, Channel):
-        return "supergroup" if getattr(entity, "megagroup", False) else None
+        return "supergroup" if getattr(entity, "megagroup", False) else "channel"
     return None
 
 
@@ -423,7 +423,7 @@ async def _event_chat_kind(event) -> Optional[str]:
         except Exception:
             return None
     if not is_group:
-        return None
+        return "channel" if event.is_channel else None
     return "supergroup" if event.is_channel else "group"
 
 
@@ -434,7 +434,7 @@ def _is_addressed(kind: Optional[str], msg) -> bool:
     mention of the account or a reply to one of its messages. The owner's own
     messages never are.
     """
-    if getattr(msg, "out", False):
+    if kind == "channel" or getattr(msg, "out", False):
         return False
     if kind == "private":
         return True
@@ -451,7 +451,7 @@ def _iso_utc(value) -> Optional[str]:
 
 
 async def _on_message_event(event, account: Optional[str] = None) -> None:
-    """Record one event per new message of a private chat or group."""
+    """Record metadata for each new message allowed by the chat and topic filters."""
     try:
         if _EVENT_LOG_SIZE == 0:
             return
@@ -548,6 +548,8 @@ def _select_events(
     for rec in _event_log:
         if rec["seq"] <= after_seq:
             continue
+        if target is None and rec["chat_type"] == "channel":
+            continue
         if target is not None and rec["chat_id"] != target:
             continue
         if account is not None and rec.get("account") not in (None, label):
@@ -576,9 +578,10 @@ async def wait_for_events(
 ) -> str:
     """
     Long-poll for new messages, for integrators that follow chats (such as
-    chat bridges). Every new message of a private chat, basic group or
-    supergroup - incoming, or the owner's own message sent from another device -
-    is one numbered event. Returns as soon as there are events with a sequence
+    chat bridges). Follow private chats, basic groups and supergroups by
+    default. Pass a broadcast channel's chat_id to follow its posts. Includes
+    the owner's own messages sent from another device.
+    Returns as soon as there are events with a sequence
     number above `after_seq`, else after `timeout` seconds with none.
 
     Assistants waiting for a reply to a conversation use
@@ -590,7 +593,7 @@ async def wait_for_events(
     the log, not per chat: read every chat you follow from your last seen
     message id with get_messages_after, then continue from `last_seq`.
 
-    Events carry no text: chat_id, chat_type (private/group/supergroup),
+    Events carry no text: chat_id, chat_type (private/group/supergroup/channel),
     message_id, sender_id, sender_name, sender_bot, out (own message), addressed
     (to the account owner: always in private chats; in groups a mention of the
     account or a reply to its message), topic (the forum topic's id, 1 for

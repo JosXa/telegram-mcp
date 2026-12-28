@@ -14,9 +14,9 @@ import httpx
 import pytest
 from mcp.server.fastmcp import FastMCP
 from starlette.testclient import TestClient
-from telethon.tl.types import User
+from telethon.tl.types import Channel, ChatPhotoEmpty, User
 
-from telegram_mcp import event_webhooks as hooks, runtime as rt
+from telegram_mcp import event_source, event_webhooks as hooks, runtime as rt
 from telegram_mcp.tools import events
 from telegram_mcp.transport.http import create_streamable_http_app
 
@@ -85,6 +85,21 @@ async def eventually(predicate):
             return
         await asyncio.sleep(0.005)
     assert predicate()
+
+
+@pytest.mark.asyncio
+async def test_channel_subscription_requires_a_target_and_respects_outgoing(monkeypatch):
+    channel = Channel(id=123, title="News", photo=ChatPhotoEmpty(), date=None, broadcast=True)
+    monkeypatch.setattr(rt, "resolve_entity", AsyncMock(return_value=channel))
+    target = -1000000000123
+    args = await event_source.normalize_arguments({"chat_id": target})
+    post = record(chat_id=target, chat_type="channel")
+    assert event_source.event_allowed(args, post)
+    assert not event_source.event_allowed(args, post | {"out": True})
+    assert event_source.event_allowed(args | {"include_outgoing": True}, post | {"out": True})
+    general = await event_source.normalize_arguments({"all_chats": True})
+    assert not event_source.event_allowed(general, post)
+    assert event_source.event_allowed(general, record(chat_type="supergroup"))
 
 
 @pytest.mark.asyncio

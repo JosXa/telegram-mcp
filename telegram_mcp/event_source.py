@@ -26,8 +26,8 @@ def event_definition(delivery=("poll", "push")):
     return {
         "name": EVENT_NAME,
         "description": (
-            "New message metadata in a selected Telegram chat, "
-            "or explicitly all chats of one account."
+            "New messages in a selected chat or broadcast channel. "
+            "Use chat_id for broadcasts; all_chats covers private chats and groups."
         ),
         "delivery": list(delivery),
         "inputSchema": {
@@ -52,7 +52,7 @@ def event_definition(delivery=("poll", "push")):
                         **_common_properties(),
                         "all_chats": {
                             "const": True,
-                            "description": "Explicitly monitor all allowed chats of this account.",
+                            "description": "Monitor all allowed private chats and groups of this account.",
                         },
                     },
                     "required": ["all_chats"],
@@ -134,7 +134,7 @@ async def _resolve_chat(chat_id, account):
     if not rt.is_chat_allowed(chat_id, entity):
         raise EventError("Chat access denied.", -32024)
     if events._chat_kind(entity) is None:
-        raise EventError("Only private chats, groups and supergroups are supported.")
+        raise EventError("Select a private chat, group, supergroup or broadcast channel.")
     return rt.get_marked_id(entity), getattr(entity, "username", None)
 
 
@@ -144,6 +144,8 @@ def event_allowed(args, record):
     if args["account"] not in rt.clients:
         return False
     if record.get("account") != args["account"]:
+        return False
+    if args["all_chats"] and record.get("chat_type") == "channel":
         return False
     if not args["all_chats"] and record["chat_id"] != args["chat_id"]:
         return False

@@ -133,10 +133,29 @@ async def test_own_message_from_another_device_is_out_and_not_addressed():
 
 
 @pytest.mark.asyncio
-async def test_broadcast_channel_posts_are_not_recorded():
-    await events._on_message_event(_event(chat_id=MARKED_SUPERGROUP_ID, group=False, channel=True))
-
-    assert list(events._event_log) == []
+@pytest.mark.parametrize("group,out", [(False, True), (None, False)])
+async def test_broadcast_post_wakes_only_its_channel(group, out):
+    channel = types.Channel(
+        id=SUPERGROUP_ID, title="News", photo=types.ChatPhotoEmpty(), date=DATE, broadcast=True
+    )
+    target = MARKED_SUPERGROUP_ID
+    start = json.loads(await events.wait_for_events(chat_id=target, after_seq=-1))
+    waiter = asyncio.create_task(
+        events.wait_for_events(
+            chat_id=target, after_seq=start["last_seq"], boot=start["boot"], timeout=5
+        )
+    )
+    await asyncio.sleep(0)
+    await events._on_message_event(
+        _event(chat_id=target, group=group, channel=True, chat=channel, out=out, mentioned=True)
+    )
+    result = json.loads(await asyncio.wait_for(waiter, 1))
+    (post,) = result["events"]
+    assert (post["chat_type"], post["chat_id"], post["message_id"]) == ("channel", target, 7)
+    assert post["out"] is out and post["addressed"] is False
+    assert "secret words" not in json.dumps(result)
+    for chat in (None, target - 1):
+        assert json.loads(await events.wait_for_events(chat_id=chat, timeout=0))["events"] == []
 
 
 @pytest.mark.asyncio
