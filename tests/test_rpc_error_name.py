@@ -1,17 +1,21 @@
 """Telegram RPC errors are named in the returned message; other errors stay generic."""
 
+import asyncio
 import re
 
 import pytest
+from telethon.client import users
 from telethon.errors import (
     ChatAdminRequiredError,
     ChatWriteForbiddenError,
     FloodWaitError,
     PeerFloodError,
     RPCError,
+    TimedOutError,
     UserBannedInChannelError,
     UserPrivacyRestrictedError,
 )
+from telethon.tl.functions.help import GetNearestDcRequest
 from telethon.tl.functions.messages import SendMessageRequest
 
 from telegram_mcp import runtime
@@ -114,3 +118,31 @@ def test_persistent_log_carries_no_error_text(caplog):
 
     assert "PEER_FLOOD" not in caplog.text
     assert SECRET_TEXT not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_repeated_telegram_server_failure_is_named(monkeypatch):
+    async def immediately(_seconds):
+        return None
+
+    class FailingSender:
+        def __init__(self):
+            self.attempts = 0
+
+        def send(self, request, ordered=False):
+            self.attempts += 1
+            answer = asyncio.get_running_loop().create_future()
+            answer.set_exception(TimedOutError(request, "Timeout"))
+            return answer
+
+    monkeypatch.setattr(users.asyncio, "sleep", immediately)
+    client = runtime._build_client(":memory:", "default")
+    sender = FailingSender()
+
+    with pytest.raises(TimedOutError) as failure:
+        await client._call(sender, GetNearestDcRequest())
+
+    assert sender.attempts > 1
+    assert log_and_format_error("get_messages", failure.value).endswith(
+        ": Telegram returned TimedOutError."
+    )

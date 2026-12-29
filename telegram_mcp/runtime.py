@@ -796,6 +796,7 @@ def _build_client(session: Any, label: str) -> TelegramClient:
         kwargs["connection"] = connection
     # Read flood sleep threshold dynamically so runtime env changes take effect
     kwargs["flood_sleep_threshold"] = _get_flood_sleep_threshold()
+    kwargs["raise_last_call_error"] = True
     kwargs.update(client_identity_kwargs())
     return TelegramClient(session, TELEGRAM_API_ID, TELEGRAM_API_HASH, **kwargs)
 
