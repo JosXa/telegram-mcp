@@ -1084,6 +1084,32 @@ async def test_resolve_input_entity_retries_after_connection_error(monkeypatch):
     assert client.dialogs_loaded == 1
 
 
+@pytest.mark.asyncio
+async def test_unknown_ids_fetch_every_dialog_only_once(monkeypatch):
+    class UnknownPeerClient:
+        def __init__(self):
+            self.dialog_limits = []
+
+        async def get_dialogs(self, limit=None):
+            self.dialog_limits.append(limit)
+
+        async def get_entity(self, identifier):
+            raise ValueError("unknown peer")
+
+    async def noop(_client):
+        return None
+
+    client = UnknownPeerClient()
+    monkeypatch.setattr(runtime, "ensure_connected", noop)
+
+    for _ in range(3):
+        with pytest.raises(ValueError, match="Could not resolve"):
+            await runtime.resolve_entity(123, client)
+
+    newest_page = runtime.NEWEST_DIALOGS_PAGE
+    assert client.dialog_limits == [None, newest_page, newest_page]
+
+
 def test_marked_id_candidates_only_for_positive_integers():
     assert runtime._marked_id_candidates(123) == [-1000000000123, -123]
     assert runtime._marked_id_candidates(0) == []
